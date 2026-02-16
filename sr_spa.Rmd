@@ -7,7 +7,7 @@ output: html_document
 knitr::opts_chunk$set(echo = TRUE)
 
 library(tidyverse)
-library(GGally)
+library(corrplot)
 ```
 
 ```{r load}
@@ -28,7 +28,8 @@ ds <-
   ds |> 
   mutate(
     phqads_sc = phq_sc + gad_sc
-  )
+  ) |> 
+  mutate(phqads_sc = sjlabelled::set_label(x = phqads_sc, "PHQ-ADS"))
 
 out <- "phqads_sc"
 
@@ -36,12 +37,12 @@ rf <- "work_21"
 
 stressor_list <- c(
   "scdm_6", # household
-  "work_4", # job positions
+  # "work_4", # job positions
   "work_8", # hr/week
-  "work_9", # hr/day
-  "work_10", # commut
+  # "work_9", # hr/day
+  # "work_10", # commut
   "work_11", # nights
-  "work_13", # full-time contract
+  # "work_13", # full-time contract
   "work_24", # angry patients/closed ones
   "work_30", # sex harass
   "work_31", # threats
@@ -79,12 +80,13 @@ ds <-
                                       "More than 70 hours")),
     work_9_dic = if_else(work_8 < 8, "0", "1"),
     scdm_6_dic = fct_collapse(scdm_6, 
-                              "0" = c("With great difficulty",
-                                      "With difficulty",
-                                      "With some difficulty"),
-                              "1" = c("Fairly easily",
+                              "0" = c("Fairly easily",
                                       "Easily",
-                                      "Very easily")),
+                                      "Very easily"),
+                              "1" = c("With great difficulty",
+                                      "With difficulty",
+                                      "With some difficulty")),
+                           
     work_10_dic = fct_collapse(work_10, 
                                "0" = c("15 minutes or less",
                                        "16-30 minutes"),
@@ -99,13 +101,13 @@ ds <-
                              "0" = "Full time",
                              "1" = "Part time"),
     work_24_dic = fct_collapse(work_24,
+                               "0" = c("Never",
+                                       "Almost never"),
                                "1" = c("Around 1/4 of the time",
                                        "Around half of the time",
                                        "Around 3/4 of the time",
                                        "Almost all of the time",
-                                       "All of the time"),
-                               "0" = c("Never",
-                                       "Almost never")),
+                                       "All of the time")),
     across(work_30:work_33, 
            \(x) fct_collapse(x,
                              "1" = c("Yes, daily",
@@ -132,8 +134,8 @@ ds <-
   mutate(
     n_valid = rowSums(!is.na(pick(all_of(stressor_list_dic)))),
     e_score = if_else(
-      n_valid >= 7,
-      rowMeans(pick(all_of(stressor_list_dic)), na.rm = TRUE),
+      n_valid >= 6, # at least 5 valid stressor items
+      rowMeans(pick(all_of(stressor_list_dic)), na.rm = TRUE)*100,
       NA_real_
     )
   )
@@ -172,8 +174,73 @@ ds |>
     y = "Frequency"
   )
 
+corrplot(
+  ds |> 
+    select(all_of(stressor_list_num), 
+           e_score,
+           all_of(out)) |> 
+    cor(use = "pairwise.complete.obs"),
+  method = "color",
+  type = "upper",
+  tl.col = "black",
+  tl.srt = 45,
+  addCoef.col = "black",
+  number.cex = 0.7,
+  title = "Correlation Matrix of Stressors and PHQ-ADS Score"
+)
+
 # plot associations  
 
+ds |> 
+  ggplot(
+    aes(x = e_score,
+        y = phqads_sc)
+  ) +
+  geom_smooth() +
+  ylim(0,50)
+```
+
+```{r best fit}
+# compare
+
+m_lin <- 
+
+  lm(scale(phqads_sc) ~ poly(scale(e_score), 1, raw =T), data= ds)
+
+m_quad <- 
+
+  lm(scale(phqads_sc) ~ poly(scale(e_score), 2, raw =T), data= ds)
+
+anova(m_lin, m_quad) # linear best fit
+
+ggplot(ds, aes(e_score, phqads_sc)) + # negligible quadratic effect
+  geom_point(alpha = .1) +
+  geom_smooth(method = "lm", formula = y ~ poly(x, 2, raw = TRUE))
 
 
+interc <- summary(m_lin)$coefficients[1]
+slope_b <- summary(m_lin)$coefficients[2]
+slope_a <- summary(m_lin)$coefficients[3]
+
+ds <- 
+  ds |>  
+  mutate(p_pred = 
+           interc + (scale(e_score)^2)*(slope_a) + scale(e_score)*(slope_b),
+         sr = scale(scale(phqads_sc) - p_pred))
+
+hist(ds$sr)
+```
+
+```{r expl}
+lm(sr ~ as.numeric(work_21),ds) |> summary()
+
+ds |> 
+  drop_na(work_21) |> 
+  ggplot(
+    aes(
+      x = work_21,
+      y = sr
+    )
+  ) +
+  geom_boxplot()
 ```
