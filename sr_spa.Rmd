@@ -5,12 +5,174 @@ output: html_document
 
 ```{r setup, include=FALSE}
 knitr::opts_chunk$set(echo = TRUE)
-library(ggplot2)
-library(dplyr)
+
+library(tidyverse)
+library(GGally)
 ```
 
-```{r}
+```{r load}
 # Load the data
+
+ds <- readRDS("data/who_hcw_survey_clean.rds") |> filter(loc_2 == "Spain")
+
+# Load the codebook
+
+cb <- read.csv("ext/data_mapping.csv")
+
+```
+
+```{r vbls}
+
+ds <- 
+  
+  ds |> 
+  mutate(
+    phqads_sc = phq_sc + gad_sc
+  )
+
+out <- "phqads_sc"
+
+rf <- "work_21"
+
+stressor_list <- c(
+  "scdm_6", # household
+  "work_4", # job positions
+  "work_8", # hr/week
+  "work_9", # hr/day
+  "work_10", # commut
+  "work_11", # nights
+  "work_13", # full-time contract
+  "work_24", # angry patients/closed ones
+  "work_30", # sex harass
+  "work_31", # threats
+  "work_32", # phys viol
+  "work_33", # bullying
+  "work_34" # work-life
+)
+
+stressor_list_num <- 
+  
+  paste0(stressor_list, "_num")
+
+stressor_list_dic <- 
+  
+  paste0(stressor_list, "_dic")
+
+```
+
+```{r sr}
+# dichotomise
+
+ds <- 
+  
+  ds |> 
+  mutate(
+    work_4_dic = fct_collapse(work_4,
+                              "0" = "One",
+                              "1" = c("Two", 
+                                      "Three", 
+                                      "More than three")),
+    work_8_dic = fct_collapse(work_8,
+                              "0" = levels(work_8)[1:5],
+                              "1" = c("51-60 hours", 
+                                      "61-70 hours",
+                                      "More than 70 hours")),
+    work_9_dic = if_else(work_8 < 8, "0", "1"),
+    scdm_6_dic = fct_collapse(scdm_6, 
+                              "0" = c("With great difficulty",
+                                      "With difficulty",
+                                      "With some difficulty"),
+                              "1" = c("Fairly easily",
+                                      "Easily",
+                                      "Very easily")),
+    work_10_dic = fct_collapse(work_10, 
+                               "0" = c("15 minutes or less",
+                                       "16-30 minutes"),
+                               "1" = c("31-45 minutes",
+                                       "46-60 minutes",
+                                       "61-90 minutes",
+                                       "More than 90 minutes")),
+    work_11_dic = fct_collapse(work_11,
+                               "0" = levels(work_11)[1:7],      
+                               "1" = levels(work_11)[8]),
+    work_13_dic = fct_recode(work_13,
+                             "0" = "Full time",
+                             "1" = "Part time"),
+    work_24_dic = fct_collapse(work_24,
+                               "1" = c("Around 1/4 of the time",
+                                       "Around half of the time",
+                                       "Around 3/4 of the time",
+                                       "Almost all of the time",
+                                       "All of the time"),
+                               "0" = c("Never",
+                                       "Almost never")),
+    across(work_30:work_33, 
+           \(x) fct_collapse(x,
+                             "1" = c("Yes, daily",
+                                     "Yes, weekly",
+                                     "Yes, monthly",
+                                     "Yes, a few times"),
+                             "0" = "No"),
+           .names = "{.col}_dic"),
+    work_34_dic = fct_collapse(work_34,
+                               "1" = c("To a very large extent",
+                                       "To a large extent",
+                                       "To a moderate extent"),
+                               "0" = c("To a small extent",
+                                       "To a very small extent"))
+    ) |> 
+  mutate(across(ends_with("_dic"),
+                \(x) as.numeric(as.character(x))))
+
+# create stressor score (E), considering NAs
+
+ds <- 
+  
+  ds |>
+  mutate(
+    n_valid = rowSums(!is.na(pick(all_of(stressor_list_dic)))),
+    e_score = if_else(
+      n_valid >= 7,
+      rowMeans(pick(all_of(stressor_list_dic)), na.rm = TRUE),
+      NA_real_
+    )
+  )
+
+# explore
+
+ds <- 
+  
+  ds |> 
+  mutate(
+    across(all_of(stressor_list),
+    as.numeric,
+    .names = "{.col}_num")
+  )
+
+
+ds |> 
+  select(all_of(stressor_list_num),
+         phqads_sc) |> 
+  pivot_longer(
+    everything(),
+    names_to = "variable",
+    values_to = "value"
+  ) |>
+  ggplot(aes(x = value)) +
+  geom_histogram(
+    bins = 20,
+    fill = "steelblue",
+    color = "white",
+    na.rm = TRUE
+  ) +
+  facet_wrap(~ variable, scales = "free") +
+  labs(
+    title = "Stressors and outcome distributions",
+    x = "Values",
+    y = "Frequency"
+  )
+
+# plot associations  
 
 
 
