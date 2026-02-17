@@ -213,9 +213,13 @@ m_quad <-
 
 anova(m_lin, m_quad) # linear best fit
 
-ggplot(ds, aes(e_score, phqads_sc)) + # negligible quadratic effect
+ggplot(ds, aes(scale(e_score), scale(phqads_sc))) + # negligible quadratic effect
   geom_point(alpha = .1) +
   geom_smooth(method = "lm", formula = y ~ poly(x, 2, raw = TRUE))
+
+ggplot(ds, aes(scale(e_score), scale(phqads_sc))) + # negligible quadratic effect
+  geom_point(alpha = .1) +
+  geom_smooth(method = "lm", formula = y ~ poly(x, 1, raw = TRUE))
 
 
 interc <- summary(m_lin)$coefficients[1]
@@ -225,21 +229,25 @@ slope_a <- summary(m_lin)$coefficients[3]
 ds <- 
   ds |>  
   mutate(p_pred = 
-           interc + (scale(e_score)^2)*(slope_a) + scale(e_score)*(slope_b),
+           interc + (scale(e_score))*(slope_a) + scale(e_score)*(slope_b),
          sr = scale(scale(phqads_sc) - p_pred))
 
 hist(ds$sr)
 ```
 
 ```{r expl}
-lm(sr ~ as.numeric(work_21),ds) |> summary()
+cr_m <- lm(sr ~ as.numeric(work_21),ds)
+
+ad_m <- lm(sr ~ as.numeric(work_21) + age + sex + educ + .....)
+
 
 ds |> 
   drop_na(work_21) |> 
   ggplot(
     aes(
       x = work_21,
-      y = sr
+      y = sr,
+      fill = scdm_2_rec
     )
   ) +
   geom_boxplot()
