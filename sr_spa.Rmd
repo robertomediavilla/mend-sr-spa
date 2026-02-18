@@ -8,6 +8,7 @@ knitr::opts_chunk$set(echo = TRUE)
 
 library(tidyverse)
 library(corrplot)
+library(interactions)
 ```
 
 ```{r load}
@@ -200,6 +201,49 @@ ds |>
   ylim(0,50)
 ```
 
+```{r models prep}
+ds <- 
+  
+  ds |> 
+  mutate(
+    phqads_sc_z = as.numeric(scale(phqads_sc)),
+    e_score_z = as.numeric(scale(e_score))
+  )
+```
+
+```{r models run}
+
+# work
+
+
+
+# gender
+
+
+
+# resilience factor
+
+m_cr <- lm(phqads_sc_z ~ e_score_z * work_21, data = ds)
+
+m_adj <- lm(phqads_sc_z ~ e_score_z * work_21
+            + scdm_1
+            + scdm_2_rec
+            + scdm_6,
+            data = ds)
+```
+
+```{r models plot}
+p_cr <- ggeffects::ggpredict(model = m_cr, terms = c("e_score_z", "work_21"))
+
+p_adj <- ggeffects::ggpredict(model = m_adj, terms = c("e_score_z", "work_21"))
+
+plot(p_adj)
+plot(p_cr)
+
+```
+
+# Old approachj
+
 ```{r best fit}
 # compare
 
@@ -230,7 +274,9 @@ ds <-
   ds |>  
   mutate(p_pred = 
            interc + (scale(e_score))*(slope_a) + scale(e_score)*(slope_b),
-         sr = scale(scale(phqads_sc) - p_pred))
+         sr = 
+           as.numeric((scale(phqads_sc) - p_pred))
+  )
 
 hist(ds$sr)
 ```
@@ -238,8 +284,16 @@ hist(ds$sr)
 ```{r expl}
 cr_m <- lm(sr ~ as.numeric(work_21),ds)
 
-ad_m <- lm(sr ~ as.numeric(work_21) + age + sex + educ + .....)
+# alt
 
+cr_m <- lm(phqads_sc_z ~ e_score_z + work_21, data = ds)
+
+cr_m_2 <- lm(phqads_sc_z ~ e_score_z * work_21, data = ds)
+
+plot(cr_m_2)
+
+
+anova(cr_m, cr_m_2)
 
 ds |> 
   drop_na(work_21) |> 
@@ -251,4 +305,19 @@ ds |>
     )
   ) +
   geom_boxplot()
+```
+
+```{r}
+p <- ggeffects::ggpredict(model = cr_m_2,
+                     terms = c("e_score_z", "work_21"))
+
+plot(p)
+
+interact_plot(
+  cr_m_2,
+  pred = e_score_z,
+  modx = work_21,
+  plot.points = TRUE
+)
+
 ```
