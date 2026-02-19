@@ -9,6 +9,8 @@ knitr::opts_chunk$set(echo = TRUE)
 library(tidyverse)
 library(corrplot)
 library(interactions)
+library(emmeans)
+library(gtsummary)
 ```
 
 ```{r load}
@@ -59,6 +61,15 @@ stressor_list_num <-
 stressor_list_dic <- 
   
   paste0(stressor_list, "_dic")
+
+scdm_list <- 
+  
+  c("scdm_1",
+    "scdm_2_rec",
+    "work_1",
+    "work_5",
+    "work_7"
+    )
 
 ```
 
@@ -201,7 +212,72 @@ ds |>
   ylim(0,50)
 ```
 
-```{r models prep}
+```{r exp-out by vv}
+ds |> 
+  ggplot(
+    aes(x = e_score,
+        y = phqads_sc,
+        colour = scdm_2_rec)
+  ) +
+  geom_smooth() +
+  facet_wrap(vars(work_2)) +
+  scale_colour_viridis_d() +
+  ylim(0,50)
+```
+
+```{r scdm tbl}
+
+# sociodemographic characteristics
+
+ds |> 
+  select(all_of(scdm_list),
+         work_2,
+         scdm_2_rec) |> 
+  tbl_strata(
+    strata = work_2,
+    .tbl_fun = ~tbl_summary(., by = scdm_2_rec)
+  )
+
+# exposure to stress
+
+ds |> 
+  select(all_of(stressor_list_dic),
+         work_2,
+         scdm_2_rec) |> 
+  tbl_strata(
+    strata = work_2,
+    .tbl_fun = ~tbl_summary(., by = scdm_2_rec)
+  )
+
+# mental health problems
+
+ds |> 
+  select(phq_co,
+         gad_co,
+         suic_idea,
+         work_2,
+         scdm_2_rec) |> 
+  tbl_strata(
+    strata = work_2,
+    .tbl_fun = ~tbl_summary(., by = scdm_2_rec)
+  )
+
+# stressors and outcomes by moderator
+
+ds |> 
+  select(all_of(stressor_list_dic),
+         phq_co,
+         gad_co,
+         suic_idea,
+         phqads_sc,
+         work_21) |> 
+  tbl_summary(by = work_21)
+```
+
+```{r models run}
+
+# scale out and exp
+ 
 ds <- 
   
   ds |> 
@@ -209,17 +285,6 @@ ds <-
     phqads_sc_z = as.numeric(scale(phqads_sc)),
     e_score_z = as.numeric(scale(e_score))
   )
-```
-
-```{r models run}
-
-# work
-
-
-
-# gender
-
-
 
 # resilience factor
 
@@ -228,96 +293,52 @@ m_cr <- lm(phqads_sc_z ~ e_score_z * work_21, data = ds)
 m_adj <- lm(phqads_sc_z ~ e_score_z * work_21
             + scdm_1
             + scdm_2_rec
-            + scdm_6,
+            + scdm_3
+            + scdm_4
+            + scdm_6
+            + work_5,
             data = ds)
+
+summary(m_cr)
+
+summary(m_adj)
 ```
 
 ```{r models plot}
-p_cr <- ggeffects::ggpredict(model = m_cr, terms = c("e_score_z", "work_21"))
+
+# crude
+
+p_cr <- 
+  ggeffects::ggpredict(model = m_cr, 
+                       terms = c("e_score_z", "work_21"))
+
+plot(p_cr)
+
+slopes_cr <- emtrends(
+  m_cr,
+  specs = "work_21",
+  var = "e_score_z",
+  
+)
+
+plot(slopes_cr)
+
+# adj
 
 p_adj <- ggeffects::ggpredict(model = m_adj, terms = c("e_score_z", "work_21"))
 
 plot(p_adj)
-plot(p_cr)
 
-```
-
-# Old approachj
-
-```{r best fit}
-# compare
-
-m_lin <- 
-
-  lm(scale(phqads_sc) ~ poly(scale(e_score), 1, raw =T), data= ds)
-
-m_quad <- 
-
-  lm(scale(phqads_sc) ~ poly(scale(e_score), 2, raw =T), data= ds)
-
-anova(m_lin, m_quad) # linear best fit
-
-ggplot(ds, aes(scale(e_score), scale(phqads_sc))) + # negligible quadratic effect
-  geom_point(alpha = .1) +
-  geom_smooth(method = "lm", formula = y ~ poly(x, 2, raw = TRUE))
-
-ggplot(ds, aes(scale(e_score), scale(phqads_sc))) + # negligible quadratic effect
-  geom_point(alpha = .1) +
-  geom_smooth(method = "lm", formula = y ~ poly(x, 1, raw = TRUE))
-
-
-interc <- summary(m_lin)$coefficients[1]
-slope_b <- summary(m_lin)$coefficients[2]
-slope_a <- summary(m_lin)$coefficients[3]
-
-ds <- 
-  ds |>  
-  mutate(p_pred = 
-           interc + (scale(e_score))*(slope_a) + scale(e_score)*(slope_b),
-         sr = 
-           as.numeric((scale(phqads_sc) - p_pred))
+slopes_adj <- emtrends(
+  m_adj,
+  specs = "work_21",
+  var = "e_score_z",
+  nuisance = c(
+    "scdm_1", "scdm_2_rec", "scdm_3",
+    "scdm_4", "scdm_6",
+    "work_2", "work_5"
   )
-
-hist(ds$sr)
-```
-
-```{r expl}
-cr_m <- lm(sr ~ as.numeric(work_21),ds)
-
-# alt
-
-cr_m <- lm(phqads_sc_z ~ e_score_z + work_21, data = ds)
-
-cr_m_2 <- lm(phqads_sc_z ~ e_score_z * work_21, data = ds)
-
-plot(cr_m_2)
-
-
-anova(cr_m, cr_m_2)
-
-ds |> 
-  drop_na(work_21) |> 
-  ggplot(
-    aes(
-      x = work_21,
-      y = sr,
-      fill = scdm_2_rec
-    )
-  ) +
-  geom_boxplot()
-```
-
-```{r}
-p <- ggeffects::ggpredict(model = cr_m_2,
-                     terms = c("e_score_z", "work_21"))
-
-plot(p)
-
-interact_plot(
-  cr_m_2,
-  pred = e_score_z,
-  modx = work_21,
-  plot.points = TRUE
 )
 
+plot(slopes_adj)
 ```
