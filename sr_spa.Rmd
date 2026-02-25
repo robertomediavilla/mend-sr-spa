@@ -10,8 +10,11 @@ library(tidyverse)
 library(corrplot)
 library(interactions)
 library(emmeans)
+library(sjlabelled)
 library(gtsummary)
 ```
+
+# Process
 
 ```{r load}
 # Load the data
@@ -64,7 +67,7 @@ stressor_list_dic <-
 
 scdm_list <- 
   
-  c("scdm_1",
+  c("scdm_1_rec",
     "scdm_2_rec",
     "work_1",
     "work_5",
@@ -152,8 +155,6 @@ ds <-
     )
   )
 
-# explore
-
 ds <- 
   
   ds |> 
@@ -163,95 +164,191 @@ ds <-
     .names = "{.col}_num")
   )
 
+# compute SR
 
-ds |> 
-  select(all_of(stressor_list_num),
-         phqads_sc) |> 
+m_lin <- lm(scale(phqads_sc) ~ poly(scale(e_score), 1, raw =T), data= ds)
+
+m_quad <- lm(scale(phqads_sc) ~ poly(scale(e_score), 2, raw =T), data= ds)
+
+anova(m_lin, m_quad) # linear best fit
+
+ggplot(ds, 
+       aes(scale(e_score), scale(phqads_sc))) + # negligible quadratic effect
+  geom_point(alpha = .1) +
+  geom_smooth(method = "lm", formula = y ~ poly(x, 2, raw = TRUE))
+
+interc <- summary(m_lin)$coefficients[1]
+slope_b <- summary(m_lin)$coefficients[2]
+slope_a <- summary(m_lin)$coefficients[3]
+
+ds <- 
+  ds |>  
+  mutate(p_pred = 
+           interc + (scale(e_score)^2)*(slope_a) + scale(e_score)*(slope_b),
+           interc + (scale(e_score))*(slope_a) + scale(e_score)*(slope_b),
+         sr = scale(scale(phqads_sc) - p_pred))
+
+```
+
+```{r labs}
+variable_labels <- readxl::read_excel("ext/var_labels_who_survey.xlsx")
+
+for (i in 1:nrow(variable_labels)) {
+  uuid <- variable_labels$Question_uuid[i]
+  label <-  variable_labels$Label[i]
+  ds[[uuid]] <- sjlabelled::set_label(ds[[uuid]], label)
+}
+
+rm(variable_labels,
+   i,
+   uuid,
+   label)
+
+```
+
+# Results
+
+```{r e plots}
+
+long_df <- 
+  
+  ds |> 
+  select(all_of(stressor_list_num), phqads_sc) |> 
   pivot_longer(
     everything(),
     names_to = "variable",
     values_to = "value"
   ) |>
-  ggplot(aes(x = value)) +
+  left_join(
+    readxl::read_excel("ext/var_labels_who_survey.xlsx") |>
+      select(variable = Question_uuid,
+             variable_label = Label),
+    by = "variable"
+  ) |>
+  mutate(variable_label = coalesce(variable_label, variable))
+
+plot_e <- 
+  
+  ggplot(long_df, aes(x = value)) +
   geom_histogram(
     bins = 20,
     fill = "steelblue",
     color = "white",
     na.rm = TRUE
   ) +
-  facet_wrap(~ variable, scales = "free") +
+  facet_wrap(
+    ~ variable_label,
+    scales = "free"
+  ) +
   labs(
-    title = "Stressors and outcome distributions",
     x = "Values",
     y = "Frequency"
   )
 
-corrplot(
+rm(long_df)
+```
+
+```{r corplot}
+
+vars <- 
+  
   ds |> 
-    select(all_of(stressor_list_num), 
-           e_score,
-           all_of(out)) |> 
-    cor(use = "pairwise.complete.obs"),
+  select(all_of(stressor_list_num), 
+         e_score,
+         all_of(out))
+
+var_labels <- get_label(vars)
+var_labels[var_labels == ""] <- names(vars)
+var_labels <- stringr::str_wrap(var_labels, width = 20)
+my_labels <- purrr::map_chr(ds[stressor_list_num], ~ attr(.x, "label"))
+
+cor_mat <- cor(vars, use = "pairwise.complete.obs")
+
+colnames(cor_mat) <- var_labels
+rownames(cor_mat) <- var_labels
+
+plot_corr <- 
+  
+  corrplot(
+  cor_mat,
   method = "color",
   type = "upper",
   tl.col = "black",
   tl.srt = 45,
   addCoef.col = "black",
-  number.cex = 0.7,
-  title = "Correlation Matrix of Stressors and PHQ-ADS Score"
-)
+  number.cex = 0.7)
 
-# plot associations  
+rm(my_labels,
+   cor_mat,
+   vars)
+```
 
-ds |> 
+```{r e-p plot}
+
+plot_ep <- 
+  
+  ds |> 
   ggplot(
     aes(x = e_score,
         y = phqads_sc)
   ) +
-  geom_smooth() +
+  geom_smooth(method = "lm") +
   ylim(0,50)
-```
 
-```{r exp-out by vv}
-ds |> 
+plot_ep_strata <- 
+  
+  ds |> 
+  drop_na(scdm_2_rec) |> 
   ggplot(
     aes(x = e_score,
         y = phqads_sc,
         colour = scdm_2_rec)
   ) +
-  geom_smooth() +
+  geom_smooth(method = "lm") +
   facet_wrap(vars(work_2)) +
   scale_colour_viridis_d() +
   ylim(0,50)
+
 ```
 
-```{r scdm tbl}
+```{r tbl scdm}
 
-# sociodemographic characteristics
-
-ds |> 
+tbl_scdm <- 
+  
+  ds |> 
   select(all_of(scdm_list),
          work_2,
          scdm_2_rec) |> 
   tbl_strata(
     strata = work_2,
     .tbl_fun = ~tbl_summary(., by = scdm_2_rec)
-  )
+  ) |> 
+  as_flex_table()
 
-# exposure to stress
+flextable::save_as_docx(tbl_scdm, path = "out/tbl_scdm.docx")
 
-ds |> 
+```
+
+```{r tbl str}
+tbl_str <- 
+  
+  ds |> 
   select(all_of(stressor_list_dic),
          work_2,
          scdm_2_rec) |> 
   tbl_strata(
     strata = work_2,
     .tbl_fun = ~tbl_summary(., by = scdm_2_rec)
-  )
+  )  |> 
+  as_flex_table()
 
-# mental health problems
+flextable::save_as_docx(tbl_str, path = "out/tbl_str.docx")
+```
 
-ds |> 
+```{r tbl out}
+tbl_out <- 
+  
+  ds |> 
   select(phq_co,
          gad_co,
          suic_idea,
@@ -260,18 +357,41 @@ ds |>
   tbl_strata(
     strata = work_2,
     .tbl_fun = ~tbl_summary(., by = scdm_2_rec)
-  )
+  ) |> 
+  as_flex_table()
 
-# stressors and outcomes by moderator
+flextable::save_as_docx(tbl_out, path = "out/tbl_out.docx")
+```
 
-ds |> 
+```{r sr by prof gen}
+plot_sr <- 
+  
+  ds |> 
+  drop_na(scdm_2_rec) |> 
+  ggplot(
+    aes(x = work_2,
+        y = sr,
+        fill = scdm_2_rec)
+  ) +
+  geom_boxplot() +
+  scale_fill_viridis_d()
+```
+
+```{r mod tbl plot}
+
+tbl_expout_by_mod <- 
+  
+  ds |> 
   select(all_of(stressor_list_dic),
          phq_co,
          gad_co,
          suic_idea,
          phqads_sc,
          work_21) |> 
-  tbl_summary(by = work_21)
+  tbl_summary(by = work_21) |>
+  as_flex_table()
+
+flextable::save_as_docx(tbl_expout_by_mod, path = "out/tbl_expout_by_mod.docx")
 ```
 
 ```{r models run}
@@ -288,9 +408,10 @@ ds <-
 
 # resilience factor
 
-m_cr <- lm(phqads_sc_z ~ e_score_z * work_21, data = ds)
+m_cr <- lm(phqads_sc ~ e_score * work_21, 
+           data = ds)
 
-m_adj <- lm(phqads_sc_z ~ e_score_z * work_21
+m_adj <- lm(phqads_sc ~ e_score * work_21
             + scdm_1
             + scdm_2_rec
             + scdm_3
@@ -308,31 +429,90 @@ summary(m_adj)
 
 # crude
 
-p_cr <- 
+int_emm_cr <- 
   ggeffects::ggpredict(model = m_cr, 
-                       terms = c("e_score_z", "work_21"))
+                       terms = c("e_score", "work_21"))
 
-plot(p_cr)
+plot_emm_cr <- 
+  
+  ggplot(int_emm_cr,
+       aes(x = x,
+           y = predicted,
+           color = group)) +
+  geom_line(linewidth = 1.2) +
+  geom_ribbon(aes(ymin = conf.low,
+                  ymax = conf.high,
+                  fill = group),
+              alpha = 0.2,
+              color = NA) +
+  labs(
+    x = "Stressor exposure",
+    y = "Predicted outcome (PHQ-ADS)",
+    color = "Colleague support",
+    fill = "Colleague support",
+    caption = "Crude model"
+  ) +
+  scale_colour_viridis_d() +
+  scale_fill_viridis_d()
 
 slopes_cr <- emtrends(
   m_cr,
   specs = "work_21",
-  var = "e_score_z",
+  var = "e_score",
   
 )
 
-plot(slopes_cr)
+plot_slopes_cr <- 
+  
+  slopes_cr |> 
+  as_tibble() |> 
+  ggplot(
+    aes(x = e_score.trend,
+        y = work_21)
+    ) +
+  geom_point() +
+  geom_linerange(aes(xmin = lower.CL, xmax = upper.CL)
+  ) +
+  labs(
+    x = "Stressor exposure score trend",
+    y = "Colleague support",
+    caption = "Crude model"
+  )
+  
 
 # adj
 
-p_adj <- ggeffects::ggpredict(model = m_adj, terms = c("e_score_z", "work_21"))
+int_emm_ad <- 
+  ggeffects::ggpredict(model = m_adj, 
+                       terms = c("e_score", "work_21"))
 
-plot(p_adj)
+plot_emm_ad <- 
+  
+  ggplot(int_emm_ad,
+       aes(x = x,
+           y = predicted,
+           color = group)) +
+  geom_line(linewidth = 1.2) +
+  geom_ribbon(aes(ymin = conf.low,
+                  ymax = conf.high,
+                  fill = group),
+              alpha = 0.2,
+              color = NA) +
+  labs(
+    x = "Stressor exposure",
+    y = "Predicted outcome (PHQ-ADS)",
+    color = "Colleague support",
+    fill = "Colleague support",
+    caption = "Adjusted model"
+  ) +
+  scale_colour_viridis_d() +
+  scale_fill_viridis_d()
 
-slopes_adj <- emtrends(
+
+slopes_ad <- emtrends(
   m_adj,
   specs = "work_21",
-  var = "e_score_z",
+  var = "e_score",
   nuisance = c(
     "scdm_1", "scdm_2_rec", "scdm_3",
     "scdm_4", "scdm_6",
@@ -340,5 +520,20 @@ slopes_adj <- emtrends(
   )
 )
 
-plot(slopes_adj)
+plot_slopes_ad <- 
+  
+  slopes_ad |> 
+  as_tibble() |> 
+  ggplot(
+    aes(x = e_score.trend,
+        y = work_21)
+    ) +
+  geom_point() +
+  geom_linerange(aes(xmin = lower.CL, xmax = upper.CL)
+  ) +
+  labs(
+    x = "Stressor exposure score trend",
+    y = "Colleague support",
+    caption = "Adjusted model"
+  )
 ```
