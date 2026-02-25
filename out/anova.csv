@@ -1,0 +1,3 @@
+"","term","df.residual","rss","df","sumsq","statistic","p.value"
+"1","scale(phqads_sc) ~ poly(scale(e_score), 1, raw = T)",11344,10653.6076597531,NA,NA,NA,NA
+"2","scale(phqads_sc) ~ poly(scale(e_score), 2, raw = T)",11343,10634.3142367281,1,19.2934230250139,20.5791640627751,5.78028070652536e-06

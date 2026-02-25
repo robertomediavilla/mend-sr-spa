@@ -168,9 +168,13 @@ ds <-
 
 m_lin <- lm(scale(phqads_sc) ~ poly(scale(e_score), 1, raw =T), data= ds)
 
+m_lin |> broom::tidy() |> write.csv("out/m_lin.csv")
+
 m_quad <- lm(scale(phqads_sc) ~ poly(scale(e_score), 2, raw =T), data= ds)
 
-anova(m_lin, m_quad) # linear best fit
+m_quad |> broom::tidy() |> write.csv("out/m_quad.csv")
+
+anova(m_lin, m_quad) |> broom::tidy() |> write.csv("out/anova.csv")
 
 ggplot(ds, 
        aes(scale(e_score), scale(phqads_sc))) + # negligible quadratic effect
@@ -188,6 +192,7 @@ ds <-
            interc + (scale(e_score))*(slope_a) + scale(e_score)*(slope_b),
          sr = scale(scale(phqads_sc) - p_pred))
 
+rm(interc, slope_a, slope_b)
 ```
 
 ```{r labs}
@@ -203,7 +208,6 @@ rm(variable_labels,
    i,
    uuid,
    label)
-
 ```
 
 # Results
@@ -269,14 +273,11 @@ rownames(cor_mat) <- var_labels
 
 plot_corr <- 
   
-  corrplot(
+  ggcorrplot::ggcorrplot(
   cor_mat,
-  method = "color",
-  type = "upper",
-  tl.col = "black",
-  tl.srt = 45,
-  addCoef.col = "black",
-  number.cex = 0.7)
+  type = "lower",
+  lab = TRUE
+)
 
 rm(my_labels,
    cor_mat,
@@ -375,6 +376,10 @@ plot_sr <-
   ) +
   geom_boxplot() +
   scale_fill_viridis_d()
+
+lm(sr ~ work_2*scdm_2_rec, ds) |> 
+  broom::tidy() |> 
+  write.csv("out/sr_by_workgen.csv")
 ```
 
 ```{r mod tbl plot}
@@ -423,6 +428,9 @@ m_adj <- lm(phqads_sc ~ e_score * work_21
 summary(m_cr)
 
 summary(m_adj)
+
+m_cr |> broom::tidy() |> write.csv("out/model_exp_out_cr.csv")
+m_adj |> broom::tidy() |> write.csv("out/model_exp_out_ad.csv")
 ```
 
 ```{r models plot}
@@ -479,6 +487,7 @@ plot_slopes_cr <-
     caption = "Crude model"
   )
   
+plot_mod_cr <- plot_emm_cr + plot_slopes_cr
 
 # adj
 
@@ -536,4 +545,23 @@ plot_slopes_ad <-
     y = "Colleague support",
     caption = "Adjusted model"
   )
+
+plot_mod_ad <- plot_emm_ad + plot_slopes_ad
+```
+
+```{r save plots}
+
+plots <- ls()[sapply(ls(), function(x) inherits(get(x), "ggplot"))]
+
+for (p in plots) {
+  ggsave(
+    filename = file.path("out", paste0(p, ".pdf")),
+    plot = get(p),
+    width = 10,
+    height = 6,
+    units = "in",
+    device = cairo_pdf
+  )
+}
+
 ```
