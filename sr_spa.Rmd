@@ -605,7 +605,7 @@ x <- lm(phqads_sc ~ e_score*work_21
    ds)
 
 y <- 
-  lm(phqads_sc ~ poly(e_score, 2, raw = T)*work_21 
+  lm(phqads_sc ~ poly(e_score, 2, raw = TRUE)*work_21 
    + scdm_1_rec
    + work_2
    + scdm_2_rec
@@ -617,4 +617,9 @@ y <-
 
 
 anova(x, y)
+
+library(ggeffects)
+
+plot(ggpredict(y, terms = c("e_score", "work_21")))
+plot(ggpredict(x, terms = c("e_score", "work_21")))
 ```
