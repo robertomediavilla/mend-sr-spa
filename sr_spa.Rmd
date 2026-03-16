@@ -565,3 +565,56 @@ for (p in plots) {
 }
 
 ```
+
+```{r}
+# crude
+
+lm(phqads_sc ~ work_2*scdm_2_rec*e_score,
+   ds) |> 
+  summary()
+
+# adjusted
+
+lm(phqads_sc ~ work_2*scdm_2_rec*e_score 
+   + scdm_1_rec
+   + scdm_3
+   + scdm_4
+   + scdm_6
+   + work_5,
+   ds) |> 
+  summary()
+
+```
+
+```{r}
+# crude
+
+lm(phqads_sc ~ e_score*work_21,
+   ds)
+
+# adjusted
+
+x <- lm(phqads_sc ~ e_score*work_21 
+   + scdm_1_rec
+   + work_2
+   + scdm_2_rec
+   + scdm_3
+   + scdm_4
+   + scdm_6
+   + work_5,
+   ds)
+
+y <- 
+  lm(phqads_sc ~ poly(e_score, 2, raw = T)*work_21 
+   + scdm_1_rec
+   + work_2
+   + scdm_2_rec
+   + scdm_3
+   + scdm_4
+   + scdm_6
+   + work_5,
+   ds)
+
+
+anova(x, y)
+```
